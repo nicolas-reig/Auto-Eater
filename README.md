@@ -39,7 +39,7 @@ This is a simple client mod to stop worrying about eating all the time, selectin
 
 # Config
 Configurations are available through the mod menu.
-<img src="https://cdn.modrinth.com/data/KrZvaFgG/images/3b46ef733c590e0eb45fb8e2a24f28f107756042.png">
+<img src="[https://cdn.modrinth.com/data/KrZvaFgG/images/3b46ef733c590e0eb45fb8e2a24f28f107756042.png](https://media.forgecdn.net/attachments/2285/798/captura-de-pantalla-2026-11-27-a-las-12-21-30-png.png)">
 
 <h1><span style="color:#d73a49;">Server Warning</span></h1>
 <b>Some servers use plugins that turn your inventory into a UI (for example shops, menus, or other item-based interfaces).  

@@ -13,7 +13,9 @@ This is a simple client mod to stop worrying about eating all the time, selectin
 
 - Auto hunger threshold:   
 
-	The threshold can automatically adapt to your food supply instead of using one fixed hunger value. In `Auto (min)` it prefers the least nutritious available food, and in `Auto (max)` it prefers the most nutritious food.
+	Fixed thresholds show how many hunger points are still filled when eating starts. Set Hunger Threshold to `19` to eat after the first point is lost. The slider tooltip previews the hunger bar at the trigger.
+
+	In `Auto (min)` the threshold uses the least nutritious available food, and in `Auto (max)` it uses the most nutritious food.
 
 - Health-triggered refills
 

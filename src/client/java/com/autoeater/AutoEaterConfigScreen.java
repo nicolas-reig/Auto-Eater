@@ -1,26 +1,35 @@
 package com.autoeater;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import net.fabricmc.fabric.api.client.rendering.v1.ClientTooltipComponentCallback;
 import net.minecraft.ChatFormatting;
+import net.minecraft.client.gui.Font;
+import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.AbstractSliderButton;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.components.EditBox;
 import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.client.renderer.RenderPipelines;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
+import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.inventory.tooltip.TooltipComponent;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 
 public final class AutoEaterConfigScreen extends Screen {
     private static final Component TITLE = Component.literal("Auto Eater Settings");
 
     private final Screen parent;
     private boolean killSwitchValue = AutoEaterConfig.killSwitch;
-    private int thresholdValue = AutoEaterConfig.threshold;
+    private int thresholdValue = AutoEaterConfig.hungerThreshold;
     private int healthThresholdValue = AutoEaterConfig.healthThreshold;
     private boolean skipDamageCancellationValue = AutoEaterConfig.skipDamageCancellationForHealth;
     private boolean inventoryScanValue = AutoEaterConfig.inventoryScanEnabled;
@@ -56,6 +65,11 @@ public final class AutoEaterConfigScreen extends Screen {
     public AutoEaterConfigScreen(Screen parent) {
         super(TITLE);
         this.parent = parent;
+    }
+
+    static void registerTooltipComponents() {
+        ClientTooltipComponentCallback.EVENT.register(component ->
+                component instanceof HungerBarPreview preview ? preview : null);
     }
 
     @Override
@@ -114,7 +128,6 @@ public final class AutoEaterConfigScreen extends Screen {
         rowY += rowHeight;
         addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Hunger Threshold"), font)), rowY + 5);
         thresholdSlider = addScrollableWidget(addRenderableWidget(new ThresholdSlider(fieldX, rowY, fieldWidth, controlHeight)), rowY);
-        thresholdSlider.setTooltip(Tooltip.create(Component.literal("Auto modes use the lowest or highest food value in your hotbar, or inventory.")));
 
         rowY += rowHeight;
         addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight,
@@ -171,6 +184,12 @@ public final class AutoEaterConfigScreen extends Screen {
     }
 
     @Override
+    public void tick() {
+        super.tick();
+        thresholdSlider.updateTooltip();
+    }
+
+    @Override
     public void onClose() {
         if (minecraft != null) {
             minecraft.gui.setScreen(parent);
@@ -220,10 +239,10 @@ public final class AutoEaterConfigScreen extends Screen {
     }
 
     private Component thresholdLabel() {
-        if (thresholdValue == 0) {
+        if (thresholdValue == AutoEaterConfig.AUTO_MIN) {
             return Component.literal("Auto (min. nutrition)");
         }
-        if (thresholdValue == 20) {
+        if (thresholdValue == AutoEaterConfig.AUTO_MAX) {
             return Component.literal("Auto (max. nutrition)");
         }
         return Component.literal(Integer.toString(thresholdValue));
@@ -259,7 +278,7 @@ public final class AutoEaterConfigScreen extends Screen {
 
     private void saveAndClose() {
         AutoEaterConfig.killSwitch = killSwitchValue;
-        AutoEaterConfig.threshold = thresholdValue;
+        AutoEaterConfig.hungerThreshold = thresholdValue;
         AutoEaterConfig.healthThreshold = healthThresholdValue;
         AutoEaterConfig.skipDamageCancellationForHealth = skipDamageCancellationValue;
         AutoEaterConfig.inventoryScanEnabled = inventoryScanValue;
@@ -396,9 +415,14 @@ public final class AutoEaterConfigScreen extends Screen {
     }
 
     private final class ThresholdSlider extends AbstractSliderButton {
+        private int tooltipThreshold = -1;
+        private int tooltipHunger;
+
         private ThresholdSlider(int x, int y, int width, int height) {
-            super(x, y, width, height, Component.empty(), thresholdValue / 20.0D);
+            super(x, y, width, height, Component.empty(),
+                    AutoEaterConfig.reverseFixedHungerThreshold(thresholdValue) / (double) AutoEaterConfig.MAX_HUNGER);
             updateMessage();
+            updateTooltip();
         }
 
         @Override
@@ -408,8 +432,72 @@ public final class AutoEaterConfigScreen extends Screen {
 
         @Override
         protected void applyValue() {
-            thresholdValue = (int) Math.round(value * 20.0D);
+            int position = (int) Math.round(value * AutoEaterConfig.MAX_HUNGER);
+            thresholdValue = AutoEaterConfig.reverseFixedHungerThreshold(position);
             updateMessage();
+            updateTooltip();
+        }
+
+        private void updateTooltip() {
+            int hunger = thresholdValue;
+            if (AutoEaterConfig.isAutoThreshold(thresholdValue)) {
+                AutoEaterClient.FoodSelection food = minecraft.player == null ? null : AutoEaterClient.selectFood(
+                        minecraft.player.getInventory(), thresholdValue, inventoryScanValue, blacklistValues, false);
+                hunger = food == null ? -1 : food.triggerHunger();
+            }
+            if (tooltipThreshold == thresholdValue && tooltipHunger == hunger) {
+                return;
+            }
+            tooltipThreshold = thresholdValue;
+            tooltipHunger = hunger;
+
+            MutableComponent message = hunger >= 0
+                    ? Component.translatable("auto-eater.config.hunger_threshold.trigger", hunger, AutoEaterConfig.MAX_HUNGER)
+                    : Component.translatable("auto-eater.config.hunger_threshold.no_preview");
+            String detailKey = switch (thresholdValue) {
+                case AutoEaterConfig.AUTO_MIN -> "auto-eater.config.auto_min.tooltip";
+                case AutoEaterConfig.AUTO_MAX -> "auto-eater.config.auto_max.tooltip";
+                case AutoEaterConfig.MAX_HUNGER - 1 -> "auto-eater.config.hunger_threshold.always_full";
+                default -> null;
+            };
+            if (detailKey != null) {
+                message.append("\n").append(Component.translatable(detailKey));
+            }
+
+            Optional<TooltipComponent> preview = hunger >= 0 ? Optional.of(new HungerBarPreview(hunger)) : Optional.empty();
+            setTooltip(Tooltip.create(message, preview, null));
+        }
+    }
+
+    private record HungerBarPreview(int hunger) implements TooltipComponent, ClientTooltipComponent {
+        private static final int ICON_COUNT = AutoEaterConfig.MAX_HUNGER / 2;
+        private static final int ICON_SIZE = 9;
+        private static final int ICON_SPACING = 8;
+        private static final Identifier EMPTY = Identifier.withDefaultNamespace("hud/food_empty");
+        private static final Identifier HALF = Identifier.withDefaultNamespace("hud/food_half");
+        private static final Identifier FULL = Identifier.withDefaultNamespace("hud/food_full");
+
+        @Override
+        public int getWidth(Font font) {
+            return (ICON_COUNT - 1) * ICON_SPACING + ICON_SIZE;
+        }
+
+        @Override
+        public int getHeight(Font font) {
+            return ICON_SIZE + 2;
+        }
+
+        @Override
+        public void extractImage(Font font, int x, int y, int width, int height, GuiGraphicsExtractor graphics) {
+            for (int icon = 0; icon < ICON_COUNT; icon++) {
+                int left = x + (ICON_COUNT - 1 - icon) * ICON_SPACING;
+                graphics.blitSprite(RenderPipelines.GUI_TEXTURED, EMPTY, left, y + 1, ICON_SIZE, ICON_SIZE);
+                int remainingHunger = hunger - icon * 2;
+                if (remainingHunger > 0) {
+                    Identifier fill = remainingHunger >= 2 ? FULL : HALF;
+                    graphics.blitSprite(RenderPipelines.GUI_TEXTURED, fill, left, y + 1, ICON_SIZE, ICON_SIZE);
+                }
+            }
         }
     }
 

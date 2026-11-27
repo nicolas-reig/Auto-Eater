@@ -25,6 +25,7 @@ import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 public class AutoEaterClient implements ClientModInitializer {
     private static final int HOTBAR_SIZE = Inventory.SELECTION_SIZE;
@@ -41,6 +42,7 @@ public class AutoEaterClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         AutoEaterConfig.loadConfig();
+        AutoEaterConfigScreen.registerTooltipComponents();
         KeyMappingHelper.registerKeyMapping(TOGGLE_KEY);
 
         String legacyToggleKeyName = AutoEaterConfig.takeLegacyToggleKeyName();
@@ -49,7 +51,6 @@ public class AutoEaterClient implements ClientModInitializer {
         }
 
         TickState state = new TickState();
-        state.threshold = AutoEaterConfig.threshold;
         activeState = state;
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> tick(client, state));
@@ -116,18 +117,23 @@ public class AutoEaterClient implements ClientModInitializer {
             return;
         }
 
+        Inventory inventory = client.player.getInventory();
+        int hungerThreshold = AutoEaterConfig.hungerThreshold;
+        boolean includeInventory = AutoEaterConfig.inventoryScanEnabled;
+        List<String> blacklist = AutoEaterConfig.blacklist;
+
         if (canRefillHealth) {
-            updateThreshold(client, state, true);
-            if (tryAutoEat(client, state, true)) {
+            FoodSelection food = selectFood(inventory, hungerThreshold, includeInventory, blacklist, true);
+            if (food != null && tryAutoEat(client, state, food.slot())) {
                 state.eatingForHealth = true;
                 return;
             }
         }
 
-        if (!damagePaused) {
-            updateThreshold(client, state, false);
-            if (hunger <= 20 - state.threshold) {
-                tryAutoEat(client, state, false);
+        if (!damagePaused && (AutoEaterConfig.isAutoThreshold(hungerThreshold) || hunger <= hungerThreshold)) {
+            FoodSelection food = selectFood(inventory, hungerThreshold, includeInventory, blacklist, false);
+            if (food != null && hunger <= food.triggerHunger()) {
+                tryAutoEat(client, state, food.slot());
             }
         }
     }
@@ -142,7 +148,6 @@ public class AutoEaterClient implements ClientModInitializer {
         int previousSlot;
         int foodSlot;
         int initialFoodCount;
-        int threshold;
         long manualCancelUntilTick;
         long damageCancelUntilTick;
         long clientTicks;
@@ -302,64 +307,6 @@ public class AutoEaterClient implements ClientModInitializer {
         return Math.max(0, AutoEaterConfig.cancelCooldownSeconds) * 20;
     }
 
-    private static void updateThreshold(Minecraft client, TickState state, boolean healthRefill) {
-        switch (AutoEaterConfig.threshold) {
-            case 0 -> {
-                int minNutrition = 20;
-                for (int slot = 0; slot < HOTBAR_SIZE; slot++) {
-                    ItemStack stack = client.player.getInventory().getItem(slot);
-                    if (isEligibleFood(stack, healthRefill)) {
-                        int nutrition = stack.get(DataComponents.FOOD).nutrition();
-                        if (nutrition < minNutrition) {
-                            minNutrition = nutrition;
-                        }
-                    }
-                }
-
-                if (minNutrition == 20 && AutoEaterConfig.inventoryScanEnabled) {
-                    for (int slot = HOTBAR_SIZE; slot < INVENTORY_SIZE; slot++) {
-                        ItemStack stack = client.player.getInventory().getItem(slot);
-                        if (isEligibleFood(stack, healthRefill)) {
-                            int nutrition = stack.get(DataComponents.FOOD).nutrition();
-                            if (nutrition < minNutrition) {
-                                minNutrition = nutrition;
-                            }
-                        }
-                    }
-                }
-
-                state.threshold = minNutrition != 20 ? minNutrition : AutoEaterConfig.threshold;
-            }
-            case 20 -> {
-                int maxNutrition = 0;
-                for (int slot = 0; slot < HOTBAR_SIZE; slot++) {
-                    ItemStack stack = client.player.getInventory().getItem(slot);
-                    if (isEligibleFood(stack, healthRefill)) {
-                        int nutrition = stack.get(DataComponents.FOOD).nutrition();
-                        if (nutrition > maxNutrition) {
-                            maxNutrition = nutrition;
-                        }
-                    }
-                }
-
-                if (maxNutrition == 0 && AutoEaterConfig.inventoryScanEnabled) {
-                    for (int slot = HOTBAR_SIZE; slot < INVENTORY_SIZE; slot++) {
-                        ItemStack stack = client.player.getInventory().getItem(slot);
-                        if (isEligibleFood(stack, healthRefill)) {
-                            int nutrition = stack.get(DataComponents.FOOD).nutrition();
-                            if (nutrition > maxNutrition) {
-                                maxNutrition = nutrition;
-                            }
-                        }
-                    }
-                }
-
-                state.threshold = maxNutrition != 0 ? maxNutrition : AutoEaterConfig.threshold;
-            }
-            default -> state.threshold = AutoEaterConfig.threshold;
-        }
-    }
-
     private static boolean isLookingAtUsableBlock(Minecraft client) {
         HitResult hitResult = client.hitResult;
         if (hitResult == null || hitResult.getType() != HitResult.Type.BLOCK || client.level == null) {
@@ -425,58 +372,75 @@ public class AutoEaterClient implements ClientModInitializer {
         return hitResult != null && hitResult.getType() == HitResult.Type.ENTITY;
     }
 
-    private static boolean tryAutoEat(Minecraft client, TickState state, boolean healthRefill) {
-        int hotbarFoodSlot = findFoodSlot(client, state, 0, HOTBAR_SIZE, healthRefill);
-        if (hotbarFoodSlot >= 0) {
-            ItemStack hotbarStack = client.player.getInventory().getItem(hotbarFoodSlot);
-            startEating(client, state, hotbarFoodSlot, hotbarStack, false, -1);
+    record FoodSelection(int slot, int triggerHunger) {
+    }
+
+    static FoodSelection selectFood(Inventory inventory, int threshold, boolean includeInventory,
+                                    List<String> blacklist, boolean healthRefill) {
+        int slot = findFoodSlot(inventory, threshold, blacklist, healthRefill, 0, HOTBAR_SIZE);
+        if (slot < 0 && includeInventory) {
+            slot = findFoodSlot(inventory, threshold, blacklist, healthRefill, HOTBAR_SIZE, INVENTORY_SIZE);
+        }
+        if (slot < 0) {
+            return null;
+        }
+
+        int triggerHunger = threshold;
+        if (AutoEaterConfig.isAutoThreshold(threshold)) {
+            int nutrition = inventory.getItem(slot).get(DataComponents.FOOD).nutrition();
+            triggerHunger = AutoEaterConfig.MAX_HUNGER - nutrition;
+        }
+        return new FoodSelection(slot, triggerHunger);
+    }
+
+    private static int findFoodSlot(Inventory inventory, int threshold, List<String> blacklist,
+                                    boolean healthRefill, int startSlot, int endSlot) {
+        boolean autoMin = threshold == AutoEaterConfig.AUTO_MIN;
+        boolean autoMax = threshold == AutoEaterConfig.AUTO_MAX;
+        int preferredSlot = -1;
+        int preferredNutrition = autoMin ? AutoEaterConfig.MAX_HUNGER : 0;
+
+        for (int slot = startSlot; slot < endSlot; slot++) {
+            ItemStack stack = inventory.getItem(slot);
+            if (!isConsumableFood(stack) || AutoEaterConfig.isBlacklisted(stack, blacklist)) {
+                continue;
+            }
+
+            int nutrition = stack.get(DataComponents.FOOD).nutrition();
+            if (healthRefill && nutrition <= 0) {
+                continue;
+            }
+            if (!autoMin && !autoMax) {
+                return slot;
+            }
+
+            if (autoMin ? nutrition < preferredNutrition : nutrition > preferredNutrition) {
+                preferredSlot = slot;
+                preferredNutrition = nutrition;
+            }
+        }
+        return preferredSlot;
+    }
+
+    private static boolean tryAutoEat(Minecraft client, TickState state, int foodSlot) {
+        Inventory inventory = client.player.getInventory();
+        ItemStack food = inventory.getItem(foodSlot);
+        if (foodSlot < HOTBAR_SIZE) {
+            startEating(client, state, foodSlot, food, false, -1);
             return true;
         }
 
-        if (!AutoEaterConfig.inventoryScanEnabled) {
+        if (!swapInventorySlotIntoHotbar(client, foodSlot, INVENTORY_FALLBACK_HOTBAR_SLOT)) {
             return false;
         }
 
-        int inventoryFoodSlot = findFoodSlot(client, state, HOTBAR_SIZE, INVENTORY_SIZE, healthRefill);
-        if (inventoryFoodSlot < 0 || !swapInventorySlotIntoHotbar(client, inventoryFoodSlot, INVENTORY_FALLBACK_HOTBAR_SLOT)) {
+        ItemStack swappedFood = inventory.getItem(INVENTORY_FALLBACK_HOTBAR_SLOT);
+        if (!ItemStack.isSameItemSameComponents(food, swappedFood)) {
             return false;
         }
 
-        ItemStack swappedStack = client.player.getInventory().getItem(INVENTORY_FALLBACK_HOTBAR_SLOT);
-        if (!isFoodCandidate(swappedStack, state, healthRefill)) {
-            return false;
-        }
-
-        startEating(client, state, INVENTORY_FALLBACK_HOTBAR_SLOT, swappedStack, true, inventoryFoodSlot);
+        startEating(client, state, INVENTORY_FALLBACK_HOTBAR_SLOT, swappedFood, true, foodSlot);
         return true;
-    }
-
-    private static int findFoodSlot(Minecraft client, TickState state, int startSlot, int endSlotExclusive, boolean healthRefill) {
-        for (int slot = startSlot; slot < endSlotExclusive; slot++) {
-            ItemStack stack = client.player.getInventory().getItem(slot);
-            if (isFoodCandidate(stack, state, healthRefill)) {
-                return slot;
-            }
-        }
-        return -1;
-    }
-
-    private static boolean isFoodCandidate(ItemStack stack, TickState state, boolean healthRefill) {
-        if (!isEligibleFood(stack, healthRefill)) {
-            return false;
-        }
-
-        if (AutoEaterConfig.threshold == 0 || AutoEaterConfig.threshold == 20) {
-            return stack.get(DataComponents.FOOD).nutrition() == state.threshold;
-        }
-
-        return true;
-    }
-
-    private static boolean isEligibleFood(ItemStack stack, boolean healthRefill) {
-        return isConsumableFood(stack)
-                && !AutoEaterConfig.isBlacklisted(stack)
-                && (!healthRefill || stack.get(DataComponents.FOOD).nutrition() > 0);
     }
 
     private static void startEating(

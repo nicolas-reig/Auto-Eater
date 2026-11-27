@@ -4,5 +4,10 @@
   "auto-eater.config.health_threshold.value": "%s HP",
   "auto-eater.config.health_threshold.tooltip": "When a hit leaves you at or below this health, refill hunger to at least %s/20. Each heart is 2 HP.",
   "auto-eater.config.skip_damage_cancellation": "Eat Through Damage",
-  "auto-eater.config.skip_damage_cancellation.tooltip": "Lets health-triggered eating start and continue through damage. Manual interruptions still use the cancel cooldown."
+  "auto-eater.config.skip_damage_cancellation.tooltip": "Lets health-triggered eating start and continue through damage. Manual interruptions still use the cancel cooldown.",
+  "auto-eater.config.hunger_threshold.trigger": "Starts eating at %s/%s hunger.",
+  "auto-eater.config.hunger_threshold.no_preview": "Carry eligible food to preview this setting.",
+  "auto-eater.config.hunger_threshold.always_full": "Refills after the first hunger point is lost.",
+  "auto-eater.config.auto_min.tooltip": "Waits until the hunger bar has room for the least nutritious eligible food.",
+  "auto-eater.config.auto_max.tooltip": "Waits until the hunger bar has room for the most nutritious eligible food."
 }

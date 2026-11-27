@@ -20,13 +20,16 @@ import java.util.ArrayList;
 import java.util.List;
 
 public final class AutoEaterConfig {
-    public static final int DEFAULT_THRESHOLD = 20;
+    static final int MAX_HUNGER = 20;
+    static final int AUTO_MIN = 0;
+    static final int AUTO_MAX = MAX_HUNGER;
+    private static final int DEFAULT_HUNGER_THRESHOLD = AUTO_MAX;
     static final int MAX_HEALTH_THRESHOLD = 19;
     private static final int DEFAULT_HEALTH_THRESHOLD = 10;
     private static final boolean DEFAULT_SKIP_DAMAGE_CANCELLATION_FOR_HEALTH = true;
 
     public static boolean killSwitch = false;
-    public static int threshold = DEFAULT_THRESHOLD;
+    public static int hungerThreshold = DEFAULT_HUNGER_THRESHOLD;
     public static int healthThreshold = DEFAULT_HEALTH_THRESHOLD;
     public static boolean skipDamageCancellationForHealth = DEFAULT_SKIP_DAMAGE_CANCELLATION_FOR_HEALTH;
     public static boolean inventoryScanEnabled = true;
@@ -62,6 +65,10 @@ public final class AutoEaterConfig {
     }
 
     public static boolean isBlacklisted(ItemStack stack) {
+        return isBlacklisted(stack, blacklist);
+    }
+
+    static boolean isBlacklisted(ItemStack stack, List<String> entries) {
         if (stack == null || stack.isEmpty()) {
             return false;
         }
@@ -72,8 +79,17 @@ public final class AutoEaterConfig {
         }
 
         return "minecraft".equals(id.getNamespace())
-                ? blacklist.contains(id.getPath())
-                : blacklist.contains(id.toString());
+                ? entries.contains(id.getPath())
+                : entries.contains(id.toString());
+    }
+
+    static boolean isAutoThreshold(int threshold) {
+        return threshold == AUTO_MIN || threshold == AUTO_MAX;
+    }
+
+    // Fixed values count full hunger points, while slider positions count missing points.
+    static int reverseFixedHungerThreshold(int value) {
+        return isAutoThreshold(value) ? value : MAX_HUNGER - value;
     }
 
     public static void loadConfig() {
@@ -107,7 +123,7 @@ public final class AutoEaterConfig {
     private static Data toData() {
         Data data = new Data();
         data.killSwitch = killSwitch;
-        data.threshold = threshold;
+        data.hungerThreshold = hungerThreshold;
         data.healthThreshold = healthThreshold;
         data.skipDamageCancellationForHealth = skipDamageCancellationForHealth;
         data.inventoryScanEnabled = inventoryScanEnabled;
@@ -118,7 +134,7 @@ public final class AutoEaterConfig {
 
     private static boolean apply(Data data) {
         killSwitch = data.killSwitch;
-        threshold = data.threshold;
+        hungerThreshold = readHungerThreshold(data);
         healthThreshold = Math.clamp(data.healthThreshold, 0, MAX_HEALTH_THRESHOLD);
         skipDamageCancellationForHealth = data.skipDamageCancellationForHealth;
         inventoryScanEnabled = data.inventoryScanEnabled;
@@ -126,6 +142,16 @@ public final class AutoEaterConfig {
         blacklist = data.blacklist != null ? validateBlacklist(data.blacklist) : new ArrayList<>(DEFAULT_BLACKLIST);
         legacyToggleKeyName = getLegacyToggleKeyName(data);
         return legacyToggleKeyName != null;
+    }
+
+    private static int readHungerThreshold(Data data) {
+        if (data.hungerThreshold != null) {
+            return Math.clamp(data.hungerThreshold, AUTO_MIN, AUTO_MAX);
+        }
+        if (data.threshold != null) {
+            return reverseFixedHungerThreshold(Math.clamp(data.threshold, AUTO_MIN, AUTO_MAX));
+        }
+        return DEFAULT_HUNGER_THRESHOLD;
     }
 
     public static Component getToggleKeyDisplayName() {
@@ -241,7 +267,8 @@ public final class AutoEaterConfig {
 
     private static class Data {
         boolean killSwitch;
-        int threshold = DEFAULT_THRESHOLD;
+        Integer threshold;
+        Integer hungerThreshold;
         int healthThreshold = DEFAULT_HEALTH_THRESHOLD;
         boolean skipDamageCancellationForHealth = DEFAULT_SKIP_DAMAGE_CANCELLATION_FOR_HEALTH;
         boolean inventoryScanEnabled = true;

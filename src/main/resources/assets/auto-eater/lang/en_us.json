@@ -1,3 +1,8 @@
 {
-  "key.auto-eater.toggle": "Toggle Auto Eater"
+  "key.auto-eater.toggle": "Toggle Auto Eater",
+  "auto-eater.config.health_threshold": "Health Threshold",
+  "auto-eater.config.health_threshold.value": "%s HP",
+  "auto-eater.config.health_threshold.tooltip": "When a hit leaves you at or below this health, refill hunger to at least %s/20. Each heart is 2 HP.",
+  "auto-eater.config.skip_damage_cancellation": "Eat Through Damage",
+  "auto-eater.config.skip_damage_cancellation.tooltip": "Lets health-triggered eating start and continue through damage. Manual interruptions still use the cancel cooldown."
 }

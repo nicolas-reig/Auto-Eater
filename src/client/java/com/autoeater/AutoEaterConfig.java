@@ -21,9 +21,14 @@ import java.util.List;
 
 public final class AutoEaterConfig {
     public static final int DEFAULT_THRESHOLD = 20;
+    static final int MAX_HEALTH_THRESHOLD = 19;
+    private static final int DEFAULT_HEALTH_THRESHOLD = 10;
+    private static final boolean DEFAULT_SKIP_DAMAGE_CANCELLATION_FOR_HEALTH = true;
 
     public static boolean killSwitch = false;
     public static int threshold = DEFAULT_THRESHOLD;
+    public static int healthThreshold = DEFAULT_HEALTH_THRESHOLD;
+    public static boolean skipDamageCancellationForHealth = DEFAULT_SKIP_DAMAGE_CANCELLATION_FOR_HEALTH;
     public static boolean inventoryScanEnabled = true;
     public static int cancelCooldownSeconds = 7;
 
@@ -103,6 +108,8 @@ public final class AutoEaterConfig {
         Data data = new Data();
         data.killSwitch = killSwitch;
         data.threshold = threshold;
+        data.healthThreshold = healthThreshold;
+        data.skipDamageCancellationForHealth = skipDamageCancellationForHealth;
         data.inventoryScanEnabled = inventoryScanEnabled;
         data.cancelCooldownSeconds = cancelCooldownSeconds;
         data.blacklist = new ArrayList<>(blacklist);
@@ -112,6 +119,8 @@ public final class AutoEaterConfig {
     private static boolean apply(Data data) {
         killSwitch = data.killSwitch;
         threshold = data.threshold;
+        healthThreshold = Math.clamp(data.healthThreshold, 0, MAX_HEALTH_THRESHOLD);
+        skipDamageCancellationForHealth = data.skipDamageCancellationForHealth;
         inventoryScanEnabled = data.inventoryScanEnabled;
         cancelCooldownSeconds = Math.max(0, data.cancelCooldownSeconds);
         blacklist = data.blacklist != null ? validateBlacklist(data.blacklist) : new ArrayList<>(DEFAULT_BLACKLIST);
@@ -233,6 +242,8 @@ public final class AutoEaterConfig {
     private static class Data {
         boolean killSwitch;
         int threshold = DEFAULT_THRESHOLD;
+        int healthThreshold = DEFAULT_HEALTH_THRESHOLD;
+        boolean skipDamageCancellationForHealth = DEFAULT_SKIP_DAMAGE_CANCELLATION_FOR_HEALTH;
         boolean inventoryScanEnabled = true;
         int cancelCooldownSeconds;
         Integer toggleKeyCode;

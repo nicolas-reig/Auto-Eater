@@ -15,13 +15,17 @@ This is a simple client mod to stop worrying about eating all the time, selectin
 
 	The threshold can automatically adapt to your food supply instead of using one fixed hunger value. In `Auto (min)` it prefers the least nutritious available food, and in `Auto (max)` it prefers the most nutritious food.
 
+- Health-triggered refills
+
+	Taking damage at or below your Health Threshold queues a refill if hunger is below 18/20. Auto Eater takes as many bites as needed to reach at least 18/20, where vanilla natural regeneration can start. The default is 10 HP (five hearts). Set it to Off to disable health-triggered refills.
+
 - Return to previous selected slot when done:  
 
 	After auto-eating, the mod switches you back to the hotbar slot you were using before it started.
 
 - Auto Eating cancelation with cooldown:
 
-	Auto-eating can be canceled by scrolling away or by pressing left click, and the mod then stays inactive for a configurable amount of time. Getting hit also cancels the mod for safety.
+	Auto-eating can be canceled by scrolling away or by pressing left click, and the mod then stays inactive for a configurable amount of time. Damage also pauses ordinary hunger-triggered eating. Eat Through Damage is on by default and lets health-triggered refills run through damage. Manually interrupted health refills can resume after the cancel cooldown.
 
 - Include Inventory:   
 

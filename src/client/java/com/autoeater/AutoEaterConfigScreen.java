@@ -9,6 +9,7 @@ import net.minecraft.client.gui.components.StringWidget;
 import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
+import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 
 import java.util.ArrayList;
@@ -20,6 +21,8 @@ public final class AutoEaterConfigScreen extends Screen {
     private final Screen parent;
     private boolean killSwitchValue = AutoEaterConfig.killSwitch;
     private int thresholdValue = AutoEaterConfig.threshold;
+    private int healthThresholdValue = AutoEaterConfig.healthThreshold;
+    private boolean skipDamageCancellationValue = AutoEaterConfig.skipDamageCancellationForHealth;
     private boolean inventoryScanValue = AutoEaterConfig.inventoryScanEnabled;
     private int cancelCooldownValue = AutoEaterConfig.cancelCooldownSeconds;
     private String toggleKeyNameValue = AutoEaterClient.getToggleKeyName();
@@ -28,6 +31,7 @@ public final class AutoEaterConfigScreen extends Screen {
 
     private Button killSwitchButton;
     private Button inventoryScanButton;
+    private Button skipDamageCancellationButton;
     private Button toggleKeyButton;
     private Button addBlacklistButton;
     private Button removeBlacklistButton;
@@ -111,6 +115,25 @@ public final class AutoEaterConfigScreen extends Screen {
         addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Hunger Threshold"), font)), rowY + 5);
         thresholdSlider = addScrollableWidget(addRenderableWidget(new ThresholdSlider(fieldX, rowY, fieldWidth, controlHeight)), rowY);
         thresholdSlider.setTooltip(Tooltip.create(Component.literal("Auto modes use the lowest or highest food value in your hotbar, or inventory.")));
+
+        rowY += rowHeight;
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight,
+                Component.translatable("auto-eater.config.health_threshold"), font)), rowY + 5);
+        HealthThresholdSlider healthThresholdSlider = addScrollableWidget(
+                addRenderableWidget(new HealthThresholdSlider(fieldX, rowY, fieldWidth, controlHeight)), rowY);
+        healthThresholdSlider.setTooltip(Tooltip.create(Component.translatable(
+                "auto-eater.config.health_threshold.tooltip", AutoEaterClient.REGEN_HUNGER)));
+
+        rowY += rowHeight;
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight,
+                Component.translatable("auto-eater.config.skip_damage_cancellation"), font)), rowY + 5);
+        skipDamageCancellationButton = addScrollableWidget(addRenderableWidget(Button.builder(skipDamageCancellationLabel(), button -> {
+            skipDamageCancellationValue = !skipDamageCancellationValue;
+            button.setMessage(skipDamageCancellationLabel());
+        }).bounds(fieldX, rowY, fieldWidth, controlHeight).build()), rowY);
+        skipDamageCancellationButton.active = healthThresholdValue > 0;
+        skipDamageCancellationButton.setTooltip(Tooltip.create(
+                Component.translatable("auto-eater.config.skip_damage_cancellation.tooltip")));
 
         rowY += rowHeight;
         addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Cancel Cooldown"), font)), rowY + 5);
@@ -206,6 +229,10 @@ public final class AutoEaterConfigScreen extends Screen {
         return Component.literal(Integer.toString(thresholdValue));
     }
 
+    private Component skipDamageCancellationLabel() {
+        return skipDamageCancellationValue ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF;
+    }
+
     private Component cancelCooldownLabel() {
         return cancelCooldownValue == 0
                 ? Component.literal("Off")
@@ -233,6 +260,8 @@ public final class AutoEaterConfigScreen extends Screen {
     private void saveAndClose() {
         AutoEaterConfig.killSwitch = killSwitchValue;
         AutoEaterConfig.threshold = thresholdValue;
+        AutoEaterConfig.healthThreshold = healthThresholdValue;
+        AutoEaterConfig.skipDamageCancellationForHealth = skipDamageCancellationValue;
         AutoEaterConfig.inventoryScanEnabled = inventoryScanValue;
         AutoEaterConfig.cancelCooldownSeconds = cancelCooldownValue;
         AutoEaterConfig.blacklist = new ArrayList<>(blacklistValues);
@@ -380,6 +409,28 @@ public final class AutoEaterConfigScreen extends Screen {
         @Override
         protected void applyValue() {
             thresholdValue = (int) Math.round(value * 20.0D);
+            updateMessage();
+        }
+    }
+
+    private final class HealthThresholdSlider extends AbstractSliderButton {
+        private HealthThresholdSlider(int x, int y, int width, int height) {
+            super(x, y, width, height, Component.empty(),
+                    healthThresholdValue / (double) AutoEaterConfig.MAX_HEALTH_THRESHOLD);
+            updateMessage();
+        }
+
+        @Override
+        protected void updateMessage() {
+            setMessage(healthThresholdValue == 0
+                    ? CommonComponents.OPTION_OFF
+                    : Component.translatable("auto-eater.config.health_threshold.value", healthThresholdValue));
+        }
+
+        @Override
+        protected void applyValue() {
+            healthThresholdValue = (int) Math.round(value * AutoEaterConfig.MAX_HEALTH_THRESHOLD);
+            skipDamageCancellationButton.active = healthThresholdValue > 0;
             updateMessage();
         }
     }

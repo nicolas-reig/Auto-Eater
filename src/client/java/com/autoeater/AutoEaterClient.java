@@ -30,6 +30,7 @@ public class AutoEaterClient implements ClientModInitializer {
     private static final int HOTBAR_SIZE = Inventory.SELECTION_SIZE;
     private static final int INVENTORY_SIZE = Inventory.INVENTORY_SIZE;
     private static final int INVENTORY_FALLBACK_HOTBAR_SLOT = HOTBAR_SIZE - 1;
+    static final int REGEN_HUNGER = 18;
     private static final KeyMapping TOGGLE_KEY = new KeyMapping(
             "key.auto-eater.toggle",
             InputConstants.KEY_COMMA,
@@ -51,78 +52,101 @@ public class AutoEaterClient implements ClientModInitializer {
         state.threshold = AutoEaterConfig.threshold;
         activeState = state;
 
-        ClientTickEvents.END_CLIENT_TICK.register(client -> {
-            if (client.player == null || client.level == null || client.gameMode == null) {
-                return;
-            }
-            if (client.gameMode.getPlayerMode() != GameType.SURVIVAL) {
-                return;
-            }
+        ClientTickEvents.END_CLIENT_TICK.register(client -> tick(client, state));
+    }
 
-            state.clientTicks++;
-            initializePlayerState(client, state);
-            processToggleKey(client, state);
+    private static void tick(Minecraft client, TickState state) {
+        if (client.player == null || client.level == null || client.gameMode == null
+                || client.gameMode.getPlayerMode() != GameType.SURVIVAL || !client.player.isAlive()) {
+            resetPlayerState(client, state);
+            return;
+        }
 
-            if (AutoEaterConfig.killSwitch) {
-                if (state.eating) {
-                    stopEating(client, state);
-                }
-                updatePlayerState(client, state);
-                return;
-            }
+        if (state.player != client.player || state.level != client.level) {
+            resetPlayerState(client, state);
+            state.player = client.player;
+            state.level = client.level;
+            state.lastHealth = client.player.getHealth();
+            state.lastCombinedHealth = getCombinedHealth(client.player);
+        }
 
-            if (cancelForDamage(client, state)
-                    || cancelForScrollAway(client, state)
-                    || cancelForManualAttack(client, state)
-                    || cancelForManualUse(client, state)) {
-                return;
-            }
+        state.clientTicks++;
+        processToggleKey(client, state);
+        int hunger = client.player.getFoodData().getFoodLevel();
+        boolean tookDamage = updateHealthRefill(client.player, state, hunger);
 
-            if (client.gui.screen() != null) {
-                if (state.eating) {
-                    stopEating(client, state);
-                }
-                updatePlayerState(client, state);
-                return;
-            }
+        if (AutoEaterConfig.killSwitch) {
+            stopEating(client, state);
+            return;
+        }
 
-            if (state.eating) {
+        if (tookDamage) {
+            state.damageCancelUntilTick = Math.max(
+                    state.damageCancelUntilTick, state.clientTicks + getConfiguredCancelTicks());
+        }
+        if (cancelForScrollAway(client, state)
+                || cancelForManualAttack(client)
+                || cancelForManualUse(client, state)) {
+            return;
+        }
+
+        if (client.gui.screen() != null || state.clientTicks < state.manualCancelUntilTick) {
+            stopEating(client, state);
+            return;
+        }
+
+        boolean damagePaused = tookDamage || state.clientTicks < state.damageCancelUntilTick;
+        boolean canRefillHealth = state.healthRefillPending
+                && (!damagePaused || AutoEaterConfig.skipDamageCancellationForHealth);
+        if (state.eating) {
+            boolean canKeepEating = state.eatingForHealth ? canRefillHealth : !damagePaused;
+            if (canKeepEating) {
                 handleEating(client, state);
-                updatePlayerState(client, state);
+            } else {
+                stopEating(client, state);
+            }
+            return;
+        }
+
+        if (client.options.keyUse.isDown()
+                || client.options.keyAttack.isDown()
+                || client.player.isUsingItem()
+                || isLookingAtUsableBlock(client)
+                || isLookingAtEntity(client)) {
+            return;
+        }
+
+        if (canRefillHealth) {
+            updateThreshold(client, state, true);
+            if (tryAutoEat(client, state, true)) {
+                state.eatingForHealth = true;
                 return;
             }
+        }
 
-            if (isCancelActive(state)
-                    || client.options.keyUse.isDown()
-                    || client.options.keyAttack.isDown()
-                    || isLookingAtUsableBlock(client)
-                    || isLookingAtEntity(client)) {
-                updatePlayerState(client, state);
-                return;
+        if (!damagePaused) {
+            updateThreshold(client, state, false);
+            if (hunger <= 20 - state.threshold) {
+                tryAutoEat(client, state, false);
             }
-
-            int hunger = client.player.getFoodData().getFoodLevel();
-            updateThreshold(client, state);
-
-            if (hunger > 20 - state.threshold) {
-                updatePlayerState(client, state);
-                return;
-            }
-
-            tryAutoEat(client, state);
-            updatePlayerState(client, state);
-        });
+        }
     }
 
     private static class TickState {
+        Player player;
+        Level level;
         boolean eating;
+        boolean eatingForHealth;
+        boolean healthRefillPending;
         boolean switchedSlotForEating;
         int previousSlot;
         int foodSlot;
         int initialFoodCount;
         int threshold;
-        long cancelUntilTick;
+        long manualCancelUntilTick;
+        long damageCancelUntilTick;
         long clientTicks;
+        float lastHealth;
         float lastCombinedHealth;
         boolean startedUsingItem;
         boolean swappedInventorySlotForEating;
@@ -136,7 +160,7 @@ public class AutoEaterClient implements ClientModInitializer {
         }
 
         int cooldownTicks = getConfiguredCancelTicks();
-        state.cancelUntilTick = Math.max(state.cancelUntilTick, state.clientTicks + cooldownTicks);
+        state.manualCancelUntilTick = Math.max(state.manualCancelUntilTick, state.clientTicks + cooldownTicks);
 
         Minecraft client = Minecraft.getInstance();
         if (client != null) {
@@ -148,7 +172,8 @@ public class AutoEaterClient implements ClientModInitializer {
 
     public static boolean isEatingCancelled() {
         TickState state = activeState;
-        return state != null && isCancelActive(state);
+        return state != null
+                && state.clientTicks < Math.max(state.manualCancelUntilTick, state.damageCancelUntilTick);
     }
 
     private static void processToggleKey(Minecraft client, TickState state) {
@@ -180,11 +205,6 @@ public class AutoEaterClient implements ClientModInitializer {
     }
 
     private static void handleEating(Minecraft client, TickState state) {
-        if (isCancelActive(state) || AutoEaterConfig.killSwitch) {
-            stopEating(client, state);
-            return;
-        }
-
         if (client.player.getInventory().getSelectedSlot() != state.foodSlot) {
             stopEating(client, state);
             return;
@@ -210,35 +230,51 @@ public class AutoEaterClient implements ClientModInitializer {
         }
     }
 
-    private static void initializePlayerState(Minecraft client, TickState state) {
-        if (state.clientTicks == 1) {
-            state.lastCombinedHealth = getCombinedHealth(client.player);
+    private static void resetPlayerState(Minecraft client, TickState state) {
+        if (state.eating) {
+            if (state.player == client.player && state.level == client.level
+                    && client.player != null && client.player.isAlive() && client.gameMode != null) {
+                stopEating(client, state);
+            } else {
+                client.options.keyUse.setDown(false);
+                clearEatingState(state);
+            }
         }
+        state.player = null;
+        state.level = null;
+        state.healthRefillPending = false;
+        state.manualCancelUntilTick = 0;
+        state.damageCancelUntilTick = 0;
     }
 
-    private static boolean cancelForDamage(Minecraft client, TickState state) {
-        float combinedHealth = getCombinedHealth(client.player);
-        if (combinedHealth < state.lastCombinedHealth) {
-            cancelEating();
-            updatePlayerState(client, state);
-            return true;
+    private static boolean updateHealthRefill(Player player, TickState state, int hunger) {
+        float health = player.getHealth();
+        float combinedHealth = getCombinedHealth(player);
+        boolean lostHealth = health < state.lastHealth;
+        boolean tookDamage = lostHealth || combinedHealth < state.lastCombinedHealth;
+        state.lastHealth = health;
+        state.lastCombinedHealth = combinedHealth;
+
+        if (AutoEaterConfig.killSwitch || AutoEaterConfig.healthThreshold == 0
+                || hunger >= REGEN_HUNGER || health >= player.getMaxHealth()) {
+            state.healthRefillPending = false;
+        } else if (lostHealth && health <= AutoEaterConfig.healthThreshold) {
+            state.healthRefillPending = true;
         }
-        return false;
+        return tookDamage;
     }
 
     private static boolean cancelForScrollAway(Minecraft client, TickState state) {
         if (state.eating && client.player.getInventory().getSelectedSlot() != state.foodSlot) {
             cancelEating();
-            updatePlayerState(client, state);
             return true;
         }
         return false;
     }
 
-    private static boolean cancelForManualAttack(Minecraft client, TickState state) {
+    private static boolean cancelForManualAttack(Minecraft client) {
         if (client.options.keyAttack.isDown()) {
             cancelEating();
-            updatePlayerState(client, state);
             return true;
         }
         return false;
@@ -253,14 +289,9 @@ public class AutoEaterClient implements ClientModInitializer {
                 && !isConsumableFood(mainHandStack)
                 && !isConsumableFood(offHandStack)) {
             cancelEating();
-            updatePlayerState(client, state);
             return true;
         }
         return false;
-    }
-
-    private static void updatePlayerState(Minecraft client, TickState state) {
-        state.lastCombinedHealth = getCombinedHealth(client.player);
     }
 
     private static float getCombinedHealth(Player player) {
@@ -271,13 +302,13 @@ public class AutoEaterClient implements ClientModInitializer {
         return Math.max(0, AutoEaterConfig.cancelCooldownSeconds) * 20;
     }
 
-    private static void updateThreshold(Minecraft client, TickState state) {
+    private static void updateThreshold(Minecraft client, TickState state, boolean healthRefill) {
         switch (AutoEaterConfig.threshold) {
             case 0 -> {
                 int minNutrition = 20;
                 for (int slot = 0; slot < HOTBAR_SIZE; slot++) {
                     ItemStack stack = client.player.getInventory().getItem(slot);
-                    if (isConsumableFood(stack) && !AutoEaterConfig.isBlacklisted(stack)) {
+                    if (isEligibleFood(stack, healthRefill)) {
                         int nutrition = stack.get(DataComponents.FOOD).nutrition();
                         if (nutrition < minNutrition) {
                             minNutrition = nutrition;
@@ -288,7 +319,7 @@ public class AutoEaterClient implements ClientModInitializer {
                 if (minNutrition == 20 && AutoEaterConfig.inventoryScanEnabled) {
                     for (int slot = HOTBAR_SIZE; slot < INVENTORY_SIZE; slot++) {
                         ItemStack stack = client.player.getInventory().getItem(slot);
-                        if (isConsumableFood(stack) && !AutoEaterConfig.isBlacklisted(stack)) {
+                        if (isEligibleFood(stack, healthRefill)) {
                             int nutrition = stack.get(DataComponents.FOOD).nutrition();
                             if (nutrition < minNutrition) {
                                 minNutrition = nutrition;
@@ -303,7 +334,7 @@ public class AutoEaterClient implements ClientModInitializer {
                 int maxNutrition = 0;
                 for (int slot = 0; slot < HOTBAR_SIZE; slot++) {
                     ItemStack stack = client.player.getInventory().getItem(slot);
-                    if (isConsumableFood(stack) && !AutoEaterConfig.isBlacklisted(stack)) {
+                    if (isEligibleFood(stack, healthRefill)) {
                         int nutrition = stack.get(DataComponents.FOOD).nutrition();
                         if (nutrition > maxNutrition) {
                             maxNutrition = nutrition;
@@ -314,7 +345,7 @@ public class AutoEaterClient implements ClientModInitializer {
                 if (maxNutrition == 0 && AutoEaterConfig.inventoryScanEnabled) {
                     for (int slot = HOTBAR_SIZE; slot < INVENTORY_SIZE; slot++) {
                         ItemStack stack = client.player.getInventory().getItem(slot);
-                        if (isConsumableFood(stack) && !AutoEaterConfig.isBlacklisted(stack)) {
+                        if (isEligibleFood(stack, healthRefill)) {
                             int nutrition = stack.get(DataComponents.FOOD).nutrition();
                             if (nutrition > maxNutrition) {
                                 maxNutrition = nutrition;
@@ -394,47 +425,44 @@ public class AutoEaterClient implements ClientModInitializer {
         return hitResult != null && hitResult.getType() == HitResult.Type.ENTITY;
     }
 
-    private static void tryAutoEat(Minecraft client, TickState state) {
-        int hotbarFoodSlot = findFoodSlot(client, state, 0, HOTBAR_SIZE);
+    private static boolean tryAutoEat(Minecraft client, TickState state, boolean healthRefill) {
+        int hotbarFoodSlot = findFoodSlot(client, state, 0, HOTBAR_SIZE, healthRefill);
         if (hotbarFoodSlot >= 0) {
             ItemStack hotbarStack = client.player.getInventory().getItem(hotbarFoodSlot);
             startEating(client, state, hotbarFoodSlot, hotbarStack, false, -1);
-            return;
+            return true;
         }
 
         if (!AutoEaterConfig.inventoryScanEnabled) {
-            return;
+            return false;
         }
 
-        int inventoryFoodSlot = findFoodSlot(client, state, HOTBAR_SIZE, INVENTORY_SIZE);
-        if (inventoryFoodSlot < 0 || client.gameMode == null) {
-            return;
-        }
-
-        if (!swapInventorySlotIntoHotbar(client, inventoryFoodSlot, INVENTORY_FALLBACK_HOTBAR_SLOT)) {
-            return;
+        int inventoryFoodSlot = findFoodSlot(client, state, HOTBAR_SIZE, INVENTORY_SIZE, healthRefill);
+        if (inventoryFoodSlot < 0 || !swapInventorySlotIntoHotbar(client, inventoryFoodSlot, INVENTORY_FALLBACK_HOTBAR_SLOT)) {
+            return false;
         }
 
         ItemStack swappedStack = client.player.getInventory().getItem(INVENTORY_FALLBACK_HOTBAR_SLOT);
-        if (!isFoodCandidate(swappedStack, state)) {
-            return;
+        if (!isFoodCandidate(swappedStack, state, healthRefill)) {
+            return false;
         }
 
         startEating(client, state, INVENTORY_FALLBACK_HOTBAR_SLOT, swappedStack, true, inventoryFoodSlot);
+        return true;
     }
 
-    private static int findFoodSlot(Minecraft client, TickState state, int startSlot, int endSlotExclusive) {
+    private static int findFoodSlot(Minecraft client, TickState state, int startSlot, int endSlotExclusive, boolean healthRefill) {
         for (int slot = startSlot; slot < endSlotExclusive; slot++) {
             ItemStack stack = client.player.getInventory().getItem(slot);
-            if (isFoodCandidate(stack, state)) {
+            if (isFoodCandidate(stack, state, healthRefill)) {
                 return slot;
             }
         }
         return -1;
     }
 
-    private static boolean isFoodCandidate(ItemStack stack, TickState state) {
-        if (!isConsumableFood(stack) || AutoEaterConfig.isBlacklisted(stack)) {
+    private static boolean isFoodCandidate(ItemStack stack, TickState state, boolean healthRefill) {
+        if (!isEligibleFood(stack, healthRefill)) {
             return false;
         }
 
@@ -443,6 +471,12 @@ public class AutoEaterClient implements ClientModInitializer {
         }
 
         return true;
+    }
+
+    private static boolean isEligibleFood(ItemStack stack, boolean healthRefill) {
+        return isConsumableFood(stack)
+                && !AutoEaterConfig.isBlacklisted(stack)
+                && (!healthRefill || stack.get(DataComponents.FOOD).nutrition() > 0);
     }
 
     private static void startEating(
@@ -507,7 +541,9 @@ public class AutoEaterClient implements ClientModInitializer {
     }
 
     private static void stopEating(Minecraft client, TickState state) {
-        if (!state.eating) return;
+        if (!state.eating) {
+            return;
+        }
         forceReleaseUseAction(client);
 
         if (client.player != null
@@ -517,8 +553,12 @@ public class AutoEaterClient implements ClientModInitializer {
         }
 
         restoreInventoryFallbackSwap(client, state);
+        clearEatingState(state);
+    }
 
+    private static void clearEatingState(TickState state) {
         state.eating = false;
+        state.eatingForHealth = false;
         state.switchedSlotForEating = false;
         state.foodSlot = 0;
         state.initialFoodCount = 0;
@@ -554,10 +594,6 @@ public class AutoEaterClient implements ClientModInitializer {
             releaseUsingItem.invoke(client.gameMode, client.player);
         } catch (ReflectiveOperationException ignored) {
         }
-    }
-
-    private static boolean isCancelActive(TickState state) {
-        return state.clientTicks < state.cancelUntilTick;
     }
 
     private static boolean isConsumableFood(ItemStack stack) {

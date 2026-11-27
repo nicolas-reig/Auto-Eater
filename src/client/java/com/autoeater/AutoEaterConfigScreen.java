@@ -25,7 +25,7 @@ import java.util.List;
 import java.util.Optional;
 
 public final class AutoEaterConfigScreen extends Screen {
-    private static final Component TITLE = Component.literal("Auto Eater Settings");
+    private static final Component TITLE = Component.translatable("auto-eater.config.title");
 
     private final Screen parent;
     private boolean killSwitchValue = AutoEaterConfig.killSwitch;
@@ -103,30 +103,30 @@ public final class AutoEaterConfigScreen extends Screen {
         addRenderableOnly(new StringWidget(centerX - (titleWidth / 2), titleY, titleWidth, controlHeight, title, font));
         mainScrollBar = addRenderableOnly(new MainScrollBar(panelLeft + panelWidth + 8, scrollAreaTop, 6, scrollAreaBottom - scrollAreaTop));
 
-        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Kill Switch"), font)), rowY + 5);
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.translatable("auto-eater.config.kill_switch"), font)), rowY + 5);
         killSwitchButton = addScrollableWidget(addRenderableWidget(Button.builder(toggleLabel(), button -> {
             killSwitchValue = !killSwitchValue;
             button.setMessage(toggleLabel());
         }).bounds(fieldX, rowY, fieldWidth, controlHeight).build()), rowY);
-        killSwitchButton.setTooltip(Tooltip.create(Component.literal("Turns auto eating completely off.")));
+        killSwitchButton.setTooltip(Tooltip.create(Component.translatable("auto-eater.config.kill_switch.tooltip")));
 
         rowY += rowHeight;
-        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Toggle Key"), font)), rowY + 5);
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.translatable("auto-eater.config.toggle_key"), font)), rowY + 5);
         toggleKeyButton = addScrollableWidget(addRenderableWidget(Button.builder(toggleKeyLabel(), button -> {
             listeningForToggleKey = !listeningForToggleKey;
             button.setMessage(toggleKeyLabel());
         }).bounds(fieldX, rowY, fieldWidth, controlHeight).build()), rowY);
 
         rowY += rowHeight;
-        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Include Inventory"), font)), rowY + 5);
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.translatable("auto-eater.config.include_inventory"), font)), rowY + 5);
         inventoryScanButton = addScrollableWidget(addRenderableWidget(Button.builder(inventoryScanLabel(), button -> {
             inventoryScanValue = !inventoryScanValue;
             button.setMessage(inventoryScanLabel());
         }).bounds(fieldX, rowY, fieldWidth, controlHeight).build()), rowY);
-        inventoryScanButton.setTooltip(Tooltip.create(Component.literal("When the hotbar has no food, auto-eater pulls food from your inventory.")));
+        inventoryScanButton.setTooltip(Tooltip.create(Component.translatable("auto-eater.config.include_inventory.tooltip")));
 
         rowY += rowHeight;
-        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Hunger Threshold"), font)), rowY + 5);
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.translatable("auto-eater.config.hunger_threshold"), font)), rowY + 5);
         thresholdSlider = addScrollableWidget(addRenderableWidget(new ThresholdSlider(fieldX, rowY, fieldWidth, controlHeight)), rowY);
 
         rowY += rowHeight;
@@ -149,36 +149,36 @@ public final class AutoEaterConfigScreen extends Screen {
                 Component.translatable("auto-eater.config.skip_damage_cancellation.tooltip")));
 
         rowY += rowHeight;
-        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Cancel Cooldown"), font)), rowY + 5);
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.translatable("auto-eater.config.cancel_cooldown"), font)), rowY + 5);
         cancelCooldownSlider = addScrollableWidget(addRenderableWidget(new CooldownSlider(fieldX, rowY, fieldWidth, controlHeight)), rowY);
 
         rowY += rowHeight;
-        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.literal("Blacklist"), font)), rowY + 5);
-        blacklistInput = addScrollableWidget(addRenderableWidget(new EditBox(font, fieldX, rowY, fieldWidth - addButtonWidth - 5, controlHeight, Component.literal("minecraft:item"))), rowY);
+        addScrollableWidget(addRenderableOnly(new StringWidget(left, rowY + 5, leftWidth, controlHeight, Component.translatable("auto-eater.config.blacklist"), font)), rowY + 5);
+        blacklistInput = addScrollableWidget(addRenderableWidget(new EditBox(font, fieldX, rowY, fieldWidth - addButtonWidth - 5, controlHeight, Component.translatable("auto-eater.config.blacklist"))), rowY);
         blacklistInput.setMaxLength(128);
         blacklistInput.setHint(Component.literal("minecraft:item"));
-        blacklistInput.setTooltip(Tooltip.create(Component.literal("Use item IDs like rotten_flesh or mod:item.")));
-        addBlacklistButton = addScrollableWidget(addRenderableWidget(Button.builder(Component.literal("Add"), button -> addBlacklistEntry())
+        blacklistInput.setTooltip(Tooltip.create(Component.translatable("auto-eater.config.blacklist.tooltip")));
+        addBlacklistButton = addScrollableWidget(addRenderableWidget(Button.builder(Component.translatable("auto-eater.config.blacklist.add"), button -> addBlacklistEntry())
                 .bounds(fieldX + fieldWidth - addButtonWidth, rowY, addButtonWidth, controlHeight)
                 .build()), rowY);
 
         rowY += rowHeight;
         layoutBlacklistTop = rowY;
         rowY = layoutBlacklistTop + 30;
-        removeBlacklistButton = addScrollableWidget(addRenderableWidget(Button.builder(Component.literal("Remove"), button -> removeSelectedBlacklistEntry())
+        removeBlacklistButton = addScrollableWidget(addRenderableWidget(Button.builder(Component.translatable("gui.remove"), button -> removeSelectedBlacklistEntry())
                 .bounds(fieldX, rowY, (fieldWidth - 5) / 2, controlHeight)
                 .build()), rowY);
-        resetBlacklistButton = addScrollableWidget(addRenderableWidget(Button.builder(Component.literal("Defaults"), button -> resetBlacklistToDefaults())
+        resetBlacklistButton = addScrollableWidget(addRenderableWidget(Button.builder(Component.translatable("auto-eater.config.blacklist.defaults"), button -> resetBlacklistToDefaults())
                 .bounds(fieldX + ((fieldWidth - 5) / 2) + 5, rowY, (fieldWidth - 5) / 2, controlHeight)
                 .build()), rowY);
-        resetBlacklistButton.setTooltip(Tooltip.create(Component.literal("Restores the built-in blacklist.")));
+        resetBlacklistButton.setTooltip(Tooltip.create(Component.translatable("auto-eater.config.blacklist.defaults.tooltip")));
         refreshBlacklistEntries();
         removeBlacklistButton.active = false;
 
-        addRenderableWidget(Button.builder(Component.literal("Done"), button -> {
+        addRenderableWidget(Button.builder(CommonComponents.GUI_DONE, button -> {
             saveAndClose();
         }).bounds(centerX + 5, buttonsY, 150, controlHeight).build());
-        addRenderableWidget(Button.builder(Component.literal("Cancel"), button -> onClose()).bounds(centerX - 155, buttonsY, 150, controlHeight).build());
+        addRenderableWidget(Button.builder(CommonComponents.GUI_CANCEL, button -> onClose()).bounds(centerX - 155, buttonsY, 150, controlHeight).build());
 
         setInitialFocus(blacklistInput);
     }
@@ -234,16 +234,17 @@ public final class AutoEaterConfigScreen extends Screen {
     }
 
     private Component toggleLabel() {
-        return Component.literal(killSwitchValue ? "Enabled" : "Disabled")
+        return Component.translatable(killSwitchValue
+                ? "auto-eater.config.kill_switch.enabled" : "auto-eater.config.kill_switch.disabled")
                 .withStyle(killSwitchValue ? ChatFormatting.GREEN : ChatFormatting.RED);
     }
 
     private Component thresholdLabel() {
         if (thresholdValue == AutoEaterConfig.AUTO_MIN) {
-            return Component.literal("Auto (min. nutrition)");
+            return Component.translatable("auto-eater.config.auto_min");
         }
         if (thresholdValue == AutoEaterConfig.AUTO_MAX) {
-            return Component.literal("Auto (max. nutrition)");
+            return Component.translatable("auto-eater.config.auto_max");
         }
         return Component.literal(Integer.toString(thresholdValue));
     }
@@ -254,12 +255,12 @@ public final class AutoEaterConfigScreen extends Screen {
 
     private Component cancelCooldownLabel() {
         return cancelCooldownValue == 0
-                ? Component.literal("Off")
-                : Component.literal(cancelCooldownValue + "s");
+                ? CommonComponents.OPTION_OFF
+                : Component.translatable("auto-eater.config.cancel_cooldown.seconds", cancelCooldownValue);
     }
 
     private Component inventoryScanLabel() {
-        return Component.literal(inventoryScanValue ? "On" : "Off");
+        return inventoryScanValue ? CommonComponents.OPTION_ON : CommonComponents.OPTION_OFF;
     }
 
     private Component toggleKeyLabel() {

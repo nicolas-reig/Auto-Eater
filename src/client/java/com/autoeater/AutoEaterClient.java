@@ -185,9 +185,9 @@ public class AutoEaterClient implements ClientModInitializer {
         while (TOGGLE_KEY.consumeClick()) {
             AutoEaterConfig.killSwitch = !AutoEaterConfig.killSwitch;
             AutoEaterConfig.saveConfig();
-            String message = AutoEaterConfig.killSwitch ? "Auto eating Disabled" : "Auto eating Enabled";
+            String messageKey = AutoEaterConfig.killSwitch ? "auto-eater.toggle.disabled" : "auto-eater.toggle.enabled";
             ChatFormatting color = AutoEaterConfig.killSwitch ? ChatFormatting.RED : ChatFormatting.GREEN;
-            client.player.sendOverlayMessage(Component.literal(message).withStyle(color));
+            client.player.sendOverlayMessage(Component.translatable(messageKey).withStyle(color));
         }
     }
 
